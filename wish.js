@@ -13,6 +13,15 @@
     return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
   }
 
+  function preloadBubbles() {
+    return Promise.all(Array.from({ length: 20 }, (_, index) => new Promise((resolve) => {
+      const image = new Image();
+      image.onload = resolve;
+      image.onerror = resolve;
+      image.src = `images/bubbles/${index + 1}.jpg`;
+    })));
+  }
+
   async function revealWish() {
     wishMessage.textContent = '';
     await wait(500);
@@ -29,6 +38,7 @@
       await wait(50);
     }
 
+    await preloadBubbles();
     pageLayout.classList.add('page-layout--vanishing');
     await wait(200);
     window.location.assign('bubbles.html');

@@ -421,31 +421,6 @@ body {
     transition: opacity 1s;
 }
 
-/* Replay */
-
-.replay {
-    margin: 25px auto 0;
-    display: none;
-    padding: 12px 30px;
-    color: #e5d1aa;
-    background: transparent;
-    border: 1px solid #c6a875;
-    letter-spacing: 3px;
-    font-family: inherit;
-    cursor: pointer;
-    font-size: 15px;
-    transition: .3s;
-}
-
-.replay.visible {
-    display: block;
-}
-
-.replay:hover {
-    background: #c6a875;
-    color: #17132f;
-}
-
 /* Mobile */
 
 @media(max-width: 600px) {
@@ -571,11 +546,6 @@ body {
         </div>
 
     </div>
-
-    <button class="replay" id="replay"
-            onclick="replayExperience()">
-        ↻ &nbsp; EXPERIENCE AGAIN
-    </button>
 
 </div>
 
@@ -715,49 +685,11 @@ function startWriting() {
 
                 signature.classList.add("visible");
 
-                document.getElementById("replay")
-                    .classList.add("visible");
-
             }, 700);
 
         }
 
     }, 38);
-}
-
-/* ==================================
-   REPLAY EXPERIENCE
-================================== */
-
-function replayExperience() {
-
-    clearInterval(typingInterval);
-
-    opened = false;
-
-    document.getElementById("waxSeal")
-        .classList.remove("break");
-
-    document.getElementById("envelopeArea")
-        .classList.remove("opened");
-
-    document.getElementById("intro")
-        .classList.remove("hidden");
-
-    document.getElementById("parchmentWrap")
-        .classList.remove("revealed");
-
-    document.getElementById("letterMessage")
-        .textContent = "";
-
-    document.getElementById("signature")
-        .classList.remove("visible");
-
-    document.getElementById("replay")
-        .classList.remove("visible");
-
-    window.scrollTo({ top: 0, behavior: "smooth" });
-
 }
 
 
