@@ -1,13 +1,209 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Floating Bubbles</title>
-  <link rel="stylesheet" href="bubbles.css">
-</head>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nineteen into one</title>
+<style>
+:root{color-scheme:dark;box-sizing:border-box}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden;background:#000;color:#f2efe8;font-family:Georgia,"Times New Roman",serif}
+#ph{position:fixed;inset:0;overflow:hidden;opacity:0;clip-path:inset(0);will-change:clip-path,transform,filter}
+#bg{position:absolute;inset:-8%;background:center/cover no-repeat;filter:blur(24px) brightness(.45) saturate(1.12)}
+#ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block;will-change:transform,filter}
+#cv,#pc{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#cv{opacity:0;will-change:transform}
+#flash{position:fixed;inset:0;opacity:0;pointer-events:none;background:radial-gradient(circle,#fff 0,#fff 18%,#a8c8ff 42%,transparent 70%)}
+#vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 60%,rgba(0,0,0,.5))}
+#err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:2rem;color:#a9a59d;line-height:1.5}
+</style></head>
 <body>
-  <div id="bubbles-container" aria-hidden="true"></div>
-  <script src="bubbles.js"></script>
-</body>
-</html>
+<div id="ph"><div id="bg"></div><img alt=""></div>
+<canvas id="cv"></canvas><canvas id="pc"></canvas>
+<div id="flash"></div><div id="vig"></div>
+<div id="err">Could not load the photos.<br>Check the paths in the PHOTOS list.</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script>
+/* ===== BACKEND CONFIG ===== */
+// Order = play order. The LAST image is the master photo the mosaic rebuilds.
+const PHOTOS = Array.from({length:20},(_,i)=>`images/bubbles/${i+1}.jpg`);
+const DEMO_IF_MISSING = true; // shows generated sample images when the files can't be loaded; set false to show an error instead
+/* ========================== */
+
+const $=s=>document.querySelector(s), ph=$('#ph'), pimg=$('#ph img'), bg=$('#bg'), cv=$('#cv'), ctx=cv.getContext('2d'),
+  pc=$('#pc'), pctx=pc.getContext('2d'), flash=$('#flash'), rnd=gsap.utils.random;
+const wait=tl=>new Promise(r=>tl.eventCallback('onComplete',r));
+const sleep=s=>new Promise(r=>gsap.delayedCall(s,r));
+let urls=[], srcs=[], master=null, tiles=[], R={}, bgSmall=null, S={m:0}, W=0, H=0, DPR=1, drawing=false, CUR=null, pdirty=false;
+
+/* ---------- loading ---------- */
+function loadImg(u){return new Promise((res,rej)=>{const i=new Image();i.crossOrigin='anonymous';i.onload=()=>res(i);i.onerror=rej;i.src=u})}
+function shrink(im,max=innerWidth<700?1800:2400){const k=Math.min(1,max/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');
+  c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);const x=c.getContext('2d');x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(im,0,0,c.width,c.height);return c}
+function demo(){const L=[];
+  for(let i=0;i<20;i++){const c=document.createElement('canvas'),port=i<19&&i%3===1;c.width=port?800:1200;c.height=port?1100:800;const x=c.getContext('2d'),w=c.width,h=c.height;
+    if(i<19){const hu=i*19,g=x.createLinearGradient(0,0,w,h);g.addColorStop(0,`hsl(${hu},80%,58%)`);g.addColorStop(1,`hsl(${hu+70},70%,22%)`);x.fillStyle=g;x.fillRect(0,0,w,h);
+      for(let k=0;k<14;k++){x.fillStyle=`hsla(${hu+k*25},85%,${rnd(35,75)}%,.5)`;x.beginPath();x.arc(rnd(0,w),rnd(0,h),rnd(40,200),0,7);x.fill()}}
+    else{const g=x.createLinearGradient(0,0,0,800);g.addColorStop(0,'#1b1a4a');g.addColorStop(.55,'#e2557a');g.addColorStop(1,'#ffb347');x.fillStyle=g;x.fillRect(0,0,1200,800);
+      x.fillStyle='#fff3c4';x.beginPath();x.arc(600,470,190,0,7);x.fill();x.fillStyle='#120f25';x.beginPath();x.moveTo(0,800);x.lineTo(0,600);x.lineTo(240,440);x.lineTo(430,580);x.lineTo(650,380);x.lineTo(900,590);x.lineTo(1060,480);x.lineTo(1200,620);x.lineTo(1200,800);x.fill()}
+    L.push(c.toDataURL('image/jpeg',.88))}return L}
+async function prepare(list,fallback){
+  const out=[];
+  for(let i=0;i<list.length;i++){const u=list[i];try{const im=await loadImg(u);await im.decode?.().catch(()=>{});const last=i===list.length-1;out.push({u,c:shrink(im,last?(innerWidth<700?3000:4800):(innerWidth<700?1500:2200))})}catch(e){}}
+  if(out.length<2){if(DEMO_IF_MISSING&&!fallback)return prepare(demo(),true);$('#err').style.display='flex';return}
+  urls=out.slice(0,-1).map(o=>o.u);srcs=out.slice(0,-1).map(o=>o.c);master=out[out.length-1].c;run();
+}
+function fit(w,h,W,H){const k=Math.min(W/w,H/h);return{x:(W-w*k)/2,y:(H-h*k)/2,w:w*k,h:h*k,k}}
+function sizeCanvases(){W=innerWidth;H=innerHeight;DPR=innerWidth<700?1:Math.min(1.5,devicePixelRatio||1);for(const c of[cv,pc]){c.width=W*DPR;c.height=H*DPR}}
+function small(src,w,h,cover){const a=document.createElement('canvas');a.width=w*4;a.height=h*4;const x=a.getContext('2d');x.imageSmoothingQuality='high';
+  if(cover){const k=Math.max(a.width/src.width,a.height/src.height),dw=src.width*k,dh=src.height*k;x.drawImage(src,(a.width-dw)/2,(a.height-dh)/2,dw,dh)}else x.drawImage(src,0,0,a.width,a.height);
+  const b=document.createElement('canvas');b.width=w;b.height=h;const y=b.getContext('2d');y.imageSmoothingQuality='high';y.drawImage(a,0,0,w,h);return y.getImageData(0,0,w,h).data}
+
+/* ---------- particles ---------- */
+function makeP(i,mode,kind){
+  const im=srcs[i],r=fit(im.width,im.height,W,H),target=W<700?2600:5200,step=Math.max(6,Math.sqrt(r.w*r.h/target)),gw=Math.max(2,Math.round(r.w/step)),gh=Math.max(2,Math.round(r.h/step)),
+    d=small(im,gw,gh,false),cx=W/2,cy=H/2,sw=r.w/gw,sh=r.h/gh,maxR=Math.hypot(W,H)/2,pts=[];
+  for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){
+    const o=(y*gw+x)*4,tx=r.x+(x+.5)*sw,ty=r.y+(y+.5)*sh,dx=tx-cx,dy=ty-cy,
+      p={tx,ty,w:sw+.6,h:sh+.6,c:`rgb(${d[o]},${d[o+1]},${d[o+2]})`,dl:0,sx:0,sy:0,ang:Math.atan2(dy,dx),rad:Math.hypot(dx,dy)};
+    if(kind==='assemble'){p.sx=rnd(0,W);p.sy=rnd(0,H);p.dl=Math.random()*.35}
+    else if(kind==='burst'){p.sx=cx+rnd(-8,8);p.sy=cy+rnd(-8,8);p.dl=p.rad/maxR*.3}
+    else if(kind==='rain'){p.sx=tx+rnd(-25,25);p.sy=-rnd(30,H*.7);p.dl=(tx/W)*.3+Math.random()*.15}
+    else if(kind==='vortex'){p.dl=Math.random()*.25}
+    else if(kind==='dust'){p.sx=tx+rnd(200,520);p.sy=ty+rnd(-260,60);p.dl=(tx-r.x)/r.w*.5+Math.random()*.1}
+    else if(kind==='explode'){p.sx=cx+dx*rnd(2,4.5);p.sy=cy+dy*rnd(2,4.5);p.dl=Math.random()*.15}
+    else {p.sx=tx+rnd(-40,40);p.sy=-rnd(40,H*.5);p.dl=(1-(ty-r.y)/r.h)*.5+Math.random()*.1} // rise
+    pts.push(p);
+  }
+  return{pts,mode,kind,p:0};
+}
+function drawP(){
+  if(!CUR&&!pdirty)return;
+  pctx.setTransform(DPR,0,0,DPR,0,0);pctx.clearRect(0,0,W,H);pdirty=!!CUR;
+  const s=CUR;if(!s)return;
+  const inn=s.mode==='in',g=inn?1-Math.min(1,Math.max(0,(s.p-.8)/.2)):1;
+  for(const q of s.pts){
+    let l=(s.p-q.dl)/(1-q.dl);l=l<0?0:l>1?1:l;const e=l<.5?4*l*l*l:1-Math.pow(-2*l+2,3)/2;let x,y;
+    if(s.kind==='vortex'){const a=q.ang+(1-e)*4.5,r=q.rad+(1-e)*(q.rad*1.4+260);x=W/2+Math.cos(a)*r;y=H/2+Math.sin(a)*r}
+    else if(inn){x=q.sx+(q.tx-q.sx)*e;y=q.sy+(q.ty-q.sy)*e}
+    else{x=q.tx+(q.sx-q.tx)*e;y=q.ty+(q.sy-q.ty)*e}
+    pctx.globalAlpha=inn?g*Math.min(1,.2+l*6):1-e*e;pctx.fillStyle=q.c;pctx.fillRect(x-q.w/2,y-q.h/2,q.w,q.h);
+  }
+  pctx.globalAlpha=1;
+}
+const pIn=kind=>(tl,i)=>{const st=makeP(i,'in',kind),T=1.5;gsap.set([pimg,bg],{opacity:0});
+  tl.add(()=>{CUR=st;pdirty=true},0).to(st,{p:1,duration:T,ease:'none'},0).to([pimg,bg],{opacity:1,duration:.5,ease:'power1.out'},T*.78).add(()=>{CUR=null},T+.02);return T};
+const pOut=kind=>(tl,i,t)=>{const st=makeP(i,'out',kind),T=1.1;
+  tl.add(()=>{CUR=st;pdirty=true;gsap.set(pimg,{opacity:0})},t).to(bg,{opacity:0,duration:.5},t).to(st,{p:1,duration:T,ease:'none'},t).add(()=>{CUR=null},t+T+.02)};
+
+/* ---------- phase 1: entries & exits ---------- */
+const D=.9,HOLD=1.5,FULL='inset(0% 0% 0% 0%)';
+const ENTRY=[
+ tl=>{gsap.set(ph,{clipPath:'inset(49% 49% 49% 49%)'});tl.to(ph,{clipPath:FULL,duration:D,ease:'expo.out'},0)},                       // center pop
+ tl=>{gsap.set(ph,{scale:.04,opacity:0});tl.to(ph,{scale:1,opacity:1,duration:D,ease:'back.out(1.5)'},0)},                          // bounce scale-up
+ tl=>{gsap.set(ph,{xPercent:100});tl.to(ph,{xPercent:0,duration:D,ease:'power4.out'},0)},                                            // slide from right
+ tl=>{gsap.set(ph,{opacity:0,filter:'blur(34px)'});tl.to(ph,{opacity:1,filter:'blur(0px)',duration:D,ease:'power2.out'},0)},        // blur reveal
+ tl=>{gsap.set(ph,{xPercent:-100});tl.to(ph,{xPercent:0,duration:D,ease:'power4.out'},0)},                                          // slide from left
+ tl=>{gsap.set(ph,{clipPath:'inset(50% 0% 50% 0%)'});tl.to(ph,{clipPath:FULL,duration:D,ease:'power4.out'},0)},                    // horizontal slit
+ tl=>{gsap.set(ph,{clipPath:'circle(0% at 50% 50%)'});tl.to(ph,{clipPath:'circle(100% at 50% 50%)',duration:D+.1,ease:'power3.inOut'},0)}, // iris
+ tl=>{gsap.set(ph,{clipPath:'inset(0% 100% 0% 0%)'});tl.to(ph,{clipPath:FULL,duration:D,ease:'power3.inOut'},0)},                  // wipe from left
+ tl=>{gsap.set(ph,{rotate:-14,scale:.3,opacity:0});tl.to(ph,{rotate:0,scale:1,opacity:1,duration:D+.1,ease:'power3.out'},0)},      // spin zoom
+ tl=>{gsap.set(ph,{clipPath:'inset(0% 50% 0% 50%)'});tl.to(ph,{clipPath:FULL,duration:D,ease:'expo.out'},0)},                      // vertical slit
+ tl=>{gsap.set(ph,{yPercent:100});tl.to(ph,{yPercent:0,duration:D,ease:'power4.out'},0)},                                          // slide from bottom
+ tl=>{gsap.set(ph,{transformPerspective:1200,rotationY:-85,opacity:0});tl.to(ph,{rotationY:0,opacity:1,duration:D+.1,ease:'power3.out'},0)}, // 3D flip
+ tl=>{gsap.set(ph,{clipPath:'polygon(0% 0%,0% 0%,0% 100%,0% 100%)'});tl.to(ph,{clipPath:'polygon(0% 0%,100% 0%,100% 100%,0% 100%)',duration:D,ease:'power3.inOut'},0)}, // diagonal wipe
+ tl=>{gsap.set(ph,{yPercent:-100});tl.to(ph,{yPercent:0,duration:D,ease:'power4.out'},0)},                                         // drop from top
+ tl=>{gsap.set(ph,{opacity:0,filter:'blur(10px)'});gsap.set(pimg,{scale:2.2});tl.to(ph,{opacity:1,filter:'blur(0px)',duration:.6,ease:'power2.out'},0)}, // dolly through
+ tl=>{gsap.set(ph,{clipPath:'inset(0% 0% 0% 100%)'});tl.to(ph,{clipPath:FULL,duration:D,ease:'power3.inOut'},0)}                   // wipe from right
+];
+const EXIT=[
+ (tl,i,t)=>tl.to(ph,{opacity:0,scale:1.12,filter:'blur(12px)',duration:.5,ease:'power2.in'},t),
+ (tl,i,t)=>tl.to(ph,{clipPath:'inset(50% 50% 50% 50%)',duration:.55,ease:'expo.in'},t),
+ (tl,i,t)=>tl.to(ph,{xPercent:-100,duration:.55,ease:'power3.in'},t),
+ (tl,i,t)=>{tl.set(ph,{clipPath:'circle(100% at 50% 50%)'},t).to(ph,{clipPath:'circle(0% at 50% 50%)',duration:.6,ease:'power3.in'},t)},
+ (tl,i,t)=>tl.to(ph,{scale:.6,rotate:8,opacity:0,duration:.55,ease:'power2.in'},t),
+ (tl,i,t)=>tl.to(ph,{opacity:0,filter:'blur(22px)',duration:.5,ease:'power1.in'},t)
+];
+const P_IN=['assemble','burst','rain','vortex'].map(pIn), P_OUT=['dust','explode','rise'].map(pOut);
+// every 3rd photo builds from particles, every 3rd (offset) dissolves into particles, the rest use reveals/wipes
+const entryFor=i=>i%3===2?P_IN[((i-2)/3)%P_IN.length]:ENTRY[(i-Math.floor((i+1)/3))%ENTRY.length];
+const exitFor=i=>i%3===1?P_OUT[((i-1)/3)%P_OUT.length]:EXIT[(i-Math.floor((i+2)/3))%EXIT.length];
+function showPhoto(i){
+  pimg.src=urls[i];bg.style.backgroundImage=`url("${urls[i]}")`;const tl=gsap.timeline();
+  gsap.set(ph,{opacity:1,scale:1,rotate:0,rotationY:0,xPercent:0,yPercent:0,filter:'blur(0px)',clipPath:FULL});
+  gsap.set([pimg,bg],{opacity:1});gsap.set(pimg,{scale:1.05,filter:'blur(0px)'});
+  const d=entryFor(i)(tl,i)||D;
+  tl.to(pimg,{scale:1,duration:d+HOLD,ease:'none'},0);
+  exitFor(i)(tl,i,d+HOLD);
+  return wait(tl);
+}
+
+/* ---------- mosaic (nothing cropped: built inside the master's own frame) ---------- */
+function build(){
+  sizeCanvases();R=fit(master.width,master.height,W,H);
+  const cols=W<700?14:Math.round(Math.min(36,R.w/34)),cw=R.w/cols,rows=Math.max(1,Math.ceil(R.h/(cw*.75))),ch=R.h/rows;
+  const mc=small(master,cols,rows,false),cands=[],gx=W<700?4:6;
+  srcs.forEach((im,pi)=>{const gy=Math.max(1,Math.round(gx*(im.height/im.width)/(ch/cw))),d=small(im,gx,gy,false);
+    for(let y=0;y<gy;y++)for(let x=0;x<gx;x++){const o=(y*gx+x)*4;cands.push({pi,sx:x*im.width/gx,sy:y*im.height/gy,sw:im.width/gx,sh:im.height/gy,r:d[o],g:d[o+1],b:d[o+2],u:0})}});
+  const cells=[];for(let i=0;i<cols*rows;i++)cells.push(i);cells.sort(()=>Math.random()-.5);tiles=[];
+  for(const ci of cells){
+    const o=ci*4,tr=mc[o],tg=mc[o+1],tb=mc[o+2];let best=null,bs=1e12;
+    for(const c of cands){const s=(c.r-tr)**2+(c.g-tg)**2+(c.b-tb)**2+c.u*2600;if(s<bs){bs=s;best=c}}
+    best.u++;
+    const tx=R.x+(ci%cols+.5)*cw,ty=R.y+(Math.floor(ci/cols)+.5)*ch,im=srcs[best.pi],f=fit(im.width,im.height,W,H);
+    tiles.push({c:best,tx,ty,tw:cw+.7,th:ch+.7,x:f.x+(best.sx+best.sw/2)*f.k,y:f.y+(best.sy+best.sh/2)*f.k,w:best.sw*f.k,h:best.sh*f.k,r:0,a:1,tint:0,tr,tg,tb});
+  }
+  bgSmall=document.createElement('canvas');bgSmall.width=40;bgSmall.height=Math.max(2,Math.round(40*H/W));
+  const k=Math.max(bgSmall.width/master.width,bgSmall.height/master.height),bx=bgSmall.getContext('2d');
+  bx.drawImage(master,(bgSmall.width-master.width*k)/2,(bgSmall.height-master.height*k)/2,master.width*k,master.height*k);
+}
+function render(){
+  drawP();if(!drawing)return;
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.fillStyle='#05060a';ctx.fillRect(0,0,W,H);
+  if(S.m>0){ctx.globalAlpha=S.m*.5;ctx.imageSmoothingQuality='high';ctx.drawImage(bgSmall,0,0,W,H);ctx.globalAlpha=1}
+  for(const t of tiles){
+    ctx.save();ctx.translate(t.x,t.y);ctx.rotate(t.r);ctx.globalAlpha=t.a;const q=t.c;
+    ctx.drawImage(srcs[q.pi],q.sx,q.sy,q.sw,q.sh,-t.w/2,-t.h/2,t.w,t.h);
+    if(t.tint>0){ctx.fillStyle=`rgb(${t.tr|0},${t.tg|0},${t.tb|0})`;ctx.globalAlpha=t.tint;ctx.fillRect(-t.w/2,-t.h/2,t.w,t.h)}
+    ctx.restore();
+  }
+  if(S.m>0){ctx.globalAlpha=S.m;ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(master,R.x,R.y,R.w,R.h);ctx.globalAlpha=1}
+}
+gsap.ticker.add(render);
+function finishFinalImage(){
+  gsap.ticker.remove(render);
+  drawing=false;CUR=null;pdirty=false;
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.globalAlpha=1;
+  ctx.clearRect(0,0,W,H);ctx.fillStyle='#05060a';ctx.fillRect(0,0,W,H);
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';ctx.drawImage(master,R.x,R.y,R.w,R.h);
+  gsap.set(cv,{opacity:1,scale:1});
+  tiles=[];bgSmall=null;
+  srcs=[];master=null;pimg.src='';bg.style.backgroundImage='';
+}
+
+/* ---------- main sequence ---------- */
+async function run(){
+  sizeCanvases();gsap.set(cv,{opacity:0,scale:1});gsap.set(ph,{opacity:0});S.m=0;drawing=false;CUR=null;
+  await sleep(.7);
+  for(let i=0;i<urls.length;i++)await showPhoto(i);
+  gsap.set(ph,{opacity:1,clipPath:FULL,scale:1,rotate:0,rotationY:0,xPercent:0,yPercent:0,filter:'none'});gsap.set([pimg,bg],{opacity:1});gsap.set(pimg,{scale:1});
+  build();await sleep(.5);
+  gsap.timeline().fromTo(flash,{opacity:0,scale:.2},{opacity:1,scale:2.4,duration:.22,ease:'power3.in'})
+    .add(()=>{gsap.set(ph,{opacity:0});gsap.set(cv,{opacity:1});drawing=true}).to(flash,{opacity:0,scale:4,duration:1,ease:'power2.out'});
+  await sleep(.3);
+  const tl=gsap.timeline();
+  for(const t of tiles){
+    tl.to(t,{x:t.tx,y:t.ty,w:t.tw,h:t.th,r:rnd(-Math.PI*2,Math.PI*2),tint:.12,duration:.58,ease:'power3.inOut'},0)
+      .set(t,{r:0},.58);
+  }
+  await wait(tl);
+  gsap.timeline().to(tiles,{tint:0,duration:.12,ease:'none'},0).to(S,{m:1,duration:.18,ease:'power2.out'},0);
+  await sleep(.22);
+  finishFinalImage();
+  await sleep(.5);
+  document.body.style.cursor='pointer';
+  document.body.setAttribute('aria-label', 'Moving to the letter');
+  await sleep(5);
+  location.assign('letter.html');
+}
+addEventListener('load',()=>prepare(PHOTOS));
+</script>
+</body></html>
