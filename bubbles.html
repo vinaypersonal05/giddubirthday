@@ -14,12 +14,15 @@ html,body{height:100%;overflow:hidden;background:#000;color:#f2efe8;font-family:
 #flash{position:fixed;inset:0;opacity:0;pointer-events:none;background:radial-gradient(circle,#fff 0,#fff 18%,#a8c8ff 42%,transparent 70%)}
 #vig{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 60%,rgba(0,0,0,.5))}
 #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:2rem;color:#a9a59d;line-height:1.5}
+#music-start{position:fixed;z-index:2;left:50%;bottom:1.5rem;transform:translateX(-50%);border:1px solid rgba(255,255,255,.55);border-radius:999px;padding:.7rem 1.2rem;background:rgba(0,0,0,.72);color:#fff;font:inherit;cursor:pointer}
 </style></head>
 <body>
 <div id="ph"><div id="bg"></div><img alt=""></div>
 <canvas id="cv"></canvas><canvas id="pc"></canvas>
 <div id="flash"></div><div id="vig"></div>
 <div id="err">Could not load the photos.<br>Check the paths in the PHOTOS list.</div>
+<audio id="music" preload="auto"></audio>
+<button id="music-start" type="button" hidden>Play music</button>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script>
 /* ===== BACKEND CONFIG ===== */
@@ -204,6 +207,20 @@ async function run(){
   await sleep(5);
   location.assign('letter.html');
 }
+const music=$('#music'), musicStart=$('#music-start');
+music.src=encodeURI('I Love You Idiot Video Song Kiss Viraat, Sreeleela A P Arjun Sanjith Hegde V Harikrishna.mp3');
+music.addEventListener('loadedmetadata',async()=>{
+  music.currentTime=28
+  try{await music.play();musicStart.hidden=true}
+  catch{musicStart.hidden=false}
+},{once:true});
+music.addEventListener('error',()=>console.error('Could not load the bubbles page audio.'));
+musicStart.addEventListener('click',async()=>{
+  music.currentTime=28
+  try{await music.play();musicStart.hidden=true}
+  catch(error){console.error('Could not play the bubbles page audio.',error)}
+});
+music.load();
 addEventListener('load',()=>prepare(PHOTOS));
 </script>
 </body></html>
