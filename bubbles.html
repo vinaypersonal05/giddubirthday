@@ -206,12 +206,30 @@ async function run(){
   location.assign('letter.html');
 }
 const music=$('#music');
+let musicStarting=false, musicStarted=false;
 music.src=encodeURI('I Love You Idiot Video Song Kiss Viraat, Sreeleela A P Arjun Sanjith Hegde V Harikrishna.mp3');
-music.addEventListener('loadedmetadata',async()=>{
-  music.currentTime=28
-  try{await music.play()}
-  catch(error){console.error('Could not autoplay the bubbles page audio.',error)}
-},{once:true});
+function removeMusicGestureListeners(){
+  document.removeEventListener('pointerdown',startMusicFromGesture);
+  document.removeEventListener('keydown',startMusicFromGesture);
+}
+function startMusic(){
+  if(music.readyState<1||musicStarted||musicStarting)return;
+  musicStarting=true;
+  music.currentTime=30;
+  music.play().then(()=>{
+    musicStarted=true;
+    removeMusicGestureListeners();
+  }).catch(error=>{
+    musicStarting=false;
+    console.error('Could not play the bubbles page audio.',error);
+  });
+}
+function startMusicFromGesture(){
+  startMusic();
+}
+music.addEventListener('loadedmetadata',startMusic,{once:true});
+document.addEventListener('pointerdown',startMusicFromGesture);
+document.addEventListener('keydown',startMusicFromGesture);
 music.addEventListener('error',()=>console.error('Could not load the bubbles page audio.'));
 music.load();
 addEventListener('load',()=>prepare(PHOTOS));
